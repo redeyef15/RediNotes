@@ -187,6 +187,8 @@ class PageParser(HTMLParser):
         self.in_title = False
         self.skip = 0
         self.links = []
+        self.in_head = False
+        self.skip_depth = None
 
     def target(self):
         if self.cur is not None:
@@ -203,13 +205,25 @@ class PageParser(HTMLParser):
         a = dict(attrs)
         if tag not in VOID:
             self.depth += 1
-        if tag == "title":
+        if tag == "head":
+            self.in_head = True
+            return
+        if tag == "title" and self.in_head:
             self.in_title = True
             return
-        if tag in ("style", "script", "head"):
+        if tag in ("style", "script"):
             self.skip += 1
             return
-        if self.skip:
+        if self.skip or self.in_head or self.skip_depth is not None:
+            return
+        cls = (a.get("class") or "").split()
+        if tag == "svg" or "title" in cls:
+            # page title block and icon drawings are not content
+            if tag not in VOID:
+                self.skip_depth = self.depth
+            return
+        if a.get("role") == "checkbox":
+            self.target()["parts"].append("☑" if a.get("aria-checked") == "true" else "☐")
             return
         style = a.get("style", "")
         absolute = "position:absolute" in style.replace(" ", "")
@@ -217,7 +231,7 @@ class PageParser(HTMLParser):
             src = a.get("data-fullres-src") or a.get("src")
             if not src:
                 return
-            w = px(style, "width") or float(a.get("width") or 300)
+            w = px(style, "width") or px(style, "max-width") or float(a.get("width") or 300)
             if absolute:
                 x, y = px(style, "left") or 48, px(style, "top") or 120
             else:
@@ -228,16 +242,18 @@ class PageParser(HTMLParser):
                                "type": a.get("data-fullres-src-type") or a.get("data-src-type") or "",
                                "title": a.get("alt") or ""})
             return
-        if tag == "object" and a.get("data"):
+        if tag in ("object", "embed") and (a.get("data") or a.get("src")):
             b = self.cur
             x = px(style, "left") or (b["x"] if b else 48)
             y = px(style, "top") or (((b["y"] or 0) + 22 * self.lines_so_far(b) + 30) if b else None)
-            self.media.append({"kind": "attachment", "url": a.get("data"), "x": x, "y": y, "w": 160,
-                               "type": a.get("type") or "", "title": a.get("data-attachment") or "Attachment"})
+            url = a.get("data") or a.get("src")
+            name = a.get("data-attachment") or urllib.parse.unquote(url.split("/")[-1]) or "Attachment"
+            self.media.append({"kind": "attachment", "url": url, "x": x, "y": y, "w": 160,
+                               "type": a.get("type") or "", "title": name})
             return
         if absolute and self.cur is None and tag not in VOID:
             self.cur = {"x": px(style, "left") or 48, "y": px(style, "top") or 120,
-                        "w": px(style, "width") or 620, "parts": []}
+                        "w": px(style, "width") or px(style, "max-width") or 620, "parts": []}
             self.blocks.append(self.cur)
             self.cur_depth = self.depth
             return
@@ -259,9 +275,16 @@ class PageParser(HTMLParser):
             self.links.append((a.get("href") or "", len(b["parts"]), b))
 
     def handle_endtag(self, tag):
+        if self.skip_depth is not None and tag not in VOID:
+            if self.depth == self.skip_depth:
+                self.skip_depth = None
+            self.depth -= 1
+            return
+        if tag == "head":
+            self.in_head = False
         if tag == "title":
             self.in_title = False
-        elif tag in ("style", "script", "head"):
+        elif tag in ("style", "script"):
             self.skip = max(0, self.skip - 1)
         elif tag == "a" and self.links:
             href, start, b = self.links.pop()
@@ -278,7 +301,7 @@ class PageParser(HTMLParser):
         if self.in_title:
             self.title += data
             return
-        if self.skip:
+        if self.skip or self.in_head or self.skip_depth is not None:
             return
         text = re.sub(r"\s+", " ", data)
         if not text.strip() and not self.target()["parts"]:
@@ -399,7 +422,9 @@ def import_page(g, page, folder_dir, items):
             label = os.path.splitext(fname)[0]
             width = 160.0
         else:
-            ext = EXT.get(ctype, ".png")
+            url_ext = os.path.splitext(urllib.parse.unquote(m["url"].split("?")[0]))[1].lower()
+            ext = url_ext if url_ext in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic") \
+                else EXT.get(ctype, ".png")
             fname = safe_name(f"{title[:40]} picture {n}") + ext
             label = m["title"] or f"Picture {n}"
             width = max(120.0, min(float(m["w"]), 480.0))
