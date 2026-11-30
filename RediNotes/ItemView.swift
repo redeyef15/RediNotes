@@ -47,8 +47,7 @@ struct ItemView: View {
     private var handle: some View {
         Rectangle()
             .fill(Color.secondary.opacity(item.kind != .text || isActive ? 0.18 : 0))
-            .frame(maxWidth: .infinity)
-            .frame(height: 14)
+            .frame(width: item.kind == .file ? item.width : item.width + 20, height: 14)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
