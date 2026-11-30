@@ -1,6 +1,11 @@
 import SwiftUI
-import AppKit
 import PDFKit
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+import QuickLook
+#endif
 
 /// One item on a folder page, with a bar along its top for moving it.
 struct ItemView: View {
@@ -13,6 +18,8 @@ struct ItemView: View {
 
     @State private var dragStart: CGPoint?
     @State private var hovering = false
+    @State private var previewURL: URL?
+    @Environment(\.openURL) private var openURL
 
     private var isActive: Bool { hovering || focused.wrappedValue == item.id }
     private var fileURL: URL { folderURL.appendingPathComponent(item.fileName ?? "") }
@@ -22,7 +29,7 @@ struct ItemView: View {
             handle
             content
         }
-        .background(item.kind == .text && !isActive ? Color.clear : Color(nsColor: .textBackgroundColor))
+        .background(item.kind == .text && !isActive ? Color.clear : Color.pageBackground)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10)
             .stroke(flash ? Color.yellow : (item.kind != .text || isActive ? Color.secondary.opacity(0.35) : Color.clear),
@@ -31,25 +38,44 @@ struct ItemView: View {
         .onHover { hovering = $0 }
         .contextMenu {
             if item.kind == .file {
-                Button("Open") { NSWorkspace.shared.open(fileURL) }
+                Button("Open") { openFile() }
+                #if os(macOS)
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
+                #endif
             }
             if item.kind == .link, let url = URL(string: item.text) {
-                Button("Open link") { NSWorkspace.shared.open(url) }
+                Button("Open link") { openURL(url) }
             }
             Button("Make wider") { item.width = min(900, item.width + 60); onChange() }
             Button("Make narrower") { item.width = max(90, item.width - 60); onChange() }
             Divider()
             Button("Delete", role: .destructive, action: onDelete)
         }
+        #if os(iOS)
+        .quickLookPreview($previewURL)
+        #endif
+    }
+
+    private func openFile() {
+        #if os(macOS)
+        NSWorkspace.shared.open(fileURL)
+        #else
+        previewURL = fileURL
+        #endif
+    }
+
+    /// On the iPad there is no mouse to hover with, so text boxes keep a faint bar to grab.
+    private var handleOpacity: Double {
+        if item.kind != .text || isActive { return 0.18 }
+        return Platform.isTouch ? 0.07 : 0
     }
 
     private var handle: some View {
         Rectangle()
-            .fill(Color.secondary.opacity(item.kind != .text || isActive ? 0.18 : 0))
-            .frame(width: item.kind == .file ? item.width : item.width + 20, height: 14)
+            .fill(Color.secondary.opacity(handleOpacity))
+            .frame(width: item.kind == .file ? item.width : item.width + 20, height: Platform.isTouch ? 24 : 14)
             .contentShape(Rectangle())
-            .gesture(
+            .dragGesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .onChanged { g in
                         if dragStart == nil { dragStart = CGPoint(x: item.x, y: item.y) }
@@ -98,7 +124,7 @@ struct ItemView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
         case .file:
-            FileCardContent(item: $item, fileURL: fileURL, onChange: onChange)
+            FileCardContent(item: $item, fileURL: fileURL, onChange: onChange, onOpen: openFile)
         }
     }
 }
@@ -108,8 +134,10 @@ struct FileCardContent: View {
     @Binding var item: PageItem
     let fileURL: URL
     let onChange: () -> Void
+    let onOpen: () -> Void
 
-    @State private var thumb: NSImage?
+    @State private var thumb: PlatformImage?
+    @State private var thumbDone = false
     @State private var resizeStart: Double?
 
     var body: some View {
@@ -117,9 +145,14 @@ struct FileCardContent: View {
             ZStack(alignment: .bottomTrailing) {
                 Group {
                     if let thumb {
-                        Image(nsImage: thumb)
+                        Image(platformImage: thumb)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
+                    } else if thumbDone {
+                        VStack(spacing: 6) {
+                            Image(systemName: "doc.fill").font(.system(size: 40)).foregroundColor(.gray)
+                            Text(fileURL.pathExtension.uppercased()).font(.caption.bold()).foregroundColor(.gray)
+                        }
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -127,15 +160,16 @@ struct FileCardContent: View {
                 .frame(width: item.width, height: item.width * 1.3)
                 .background(Color.white)
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { NSWorkspace.shared.open(fileURL) }
+                .onTapGesture(count: Platform.isTouch ? 1 : 2) { onOpen() }
                 .help("Double-click to open")
 
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 11, weight: .bold))
-                    .padding(5)
+                    .padding(Platform.isTouch ? 9 : 5)
                     .background(Circle().fill(Color.secondary.opacity(0.25)))
                     .padding(4)
-                    .gesture(
+                    .contentShape(Rectangle())
+                    .dragGesture(
                         DragGesture(minimumDistance: 1)
                             .onChanged { g in
                                 if resizeStart == nil { resizeStart = item.width }
@@ -159,23 +193,34 @@ struct FileCardContent: View {
         }
         .task(id: fileURL) {
             thumb = await Thumbnailer.image(for: fileURL)
+            thumbDone = true
         }
     }
 }
 
 enum Thumbnailer {
-    static func image(for url: URL) async -> NSImage {
+    static func image(for url: URL) async -> PlatformImage? {
         await Task.detached(priority: .userInitiated) { make(url) }.value
     }
 
-    static func make(_ url: URL) -> NSImage {
+    static func make(_ url: URL) -> PlatformImage? {
         let ext = url.pathExtension.lowercased()
-        if ext == "pdf", let doc = PDFDocument(url: url), let page = doc.page(at: 0) {
-            return page.thumbnail(of: NSSize(width: 600, height: 780), for: .mediaBox)
+        let found: PlatformImage? = Store.withReadable(url) { readable in
+            if ext == "pdf", let doc = PDFDocument(url: readable), let page = doc.page(at: 0) {
+                return page.thumbnail(of: CGSize(width: 600, height: 780), for: .mediaBox)
+            }
+            #if os(macOS)
+            if let image = NSImage(contentsOf: readable), image.isValid { return image }
+            #else
+            if let image = UIImage(contentsOfFile: readable.path) { return image }
+            #endif
+            return nil
         }
-        if let image = NSImage(contentsOf: url), image.isValid {
-            return image
-        }
+        if let found { return found }
+        #if os(macOS)
         return NSWorkspace.shared.icon(forFile: url.path)
+        #else
+        return nil
+        #endif
     }
 }

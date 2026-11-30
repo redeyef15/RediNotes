@@ -1,6 +1,10 @@
 import SwiftUI
-import AppKit
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import PhotosUI
+#endif
 
 struct ShelvesView: View {
     @EnvironmentObject var store: Store
@@ -20,7 +24,7 @@ struct ShelvesView: View {
                 if store.shelves.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No shelves yet").font(.title2.bold())
-                        Text("Click “New shelf” on the left to make your first shelf, then add folders to it.")
+                        Text("\(Platform.isTouch ? "Tap" : "Click") “New shelf” on the left to make your first shelf, then add folders to it.")
                             .font(.system(size: 16)).foregroundStyle(.secondary)
                     }
                     .padding(.top, 20)
@@ -72,7 +76,9 @@ struct ShelvesView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                #if os(macOS)
                 .menuStyle(.borderlessButton)
+                #endif
                 .fixedSize()
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 110), spacing: 6)],
@@ -137,8 +143,8 @@ struct FolderTile: View {
 
     @ViewBuilder
     private var picture: some View {
-        if !isNew, let url = icon?.imageURL, let image = NSImage(contentsOf: url) {
-            Image(nsImage: image)
+        if !isNew, let url = icon?.imageURL, let image = Platform.loadImage(url) {
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 52, height: 52)
@@ -164,6 +170,9 @@ struct IconPickerSheet: View {
     @EnvironmentObject var store: Store
     let target: IconTarget
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @State private var photo: PhotosPickerItem?
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -185,19 +194,38 @@ struct IconPickerSheet: View {
                 }
             }
             HStack {
+                #if os(macOS)
                 Button {
                     choosePhoto()
                 } label: {
                     Label("Use a photo…", systemImage: "photo")
                 }
+                #else
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Label("Use a photo…", systemImage: "photo")
+                }
+                #endif
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)
         .frame(width: 520)
+        #if os(iOS)
+        .onChange(of: photo) { item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let image = Platform.image(from: data) {
+                    store.setFolderImage(shelf: target.shelf, name: target.folder, image: image)
+                    dismiss()
+                }
+            }
+        }
+        #endif
     }
 
+    #if os(macOS)
     private func choosePhoto() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
@@ -207,4 +235,5 @@ struct IconPickerSheet: View {
         store.setFolderImage(shelf: target.shelf, name: target.folder, from: url)
         dismiss()
     }
+    #endif
 }

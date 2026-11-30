@@ -1,6 +1,10 @@
 import SwiftUI
-import AppKit
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The inside of a folder: a free-form page where things go wherever you put them.
 struct FolderPageView: View {
@@ -14,6 +18,14 @@ struct FolderPageView: View {
     @State private var lastFocused: UUID?
     @State private var flash: UUID?
     @State private var dropTargeted = false
+    @State private var loaded = false
+    @State private var addingFiles = false
+
+    #if os(macOS)
+    private let dropTypes: [UTType] = [.fileURL, .url, .image, .plainText]
+    #else
+    private let dropTypes: [UTType] = [.url, .image, .plainText, .data]
+    #endif
 
     private var canvasSize: CGSize {
         let maxX = page.items.map { $0.x + $0.width }.max() ?? 0
@@ -29,17 +41,25 @@ struct FolderPageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Button("All shelves") { route = .home }.buttonStyle(.link)
+                Button("All shelves") { route = .home }.linkButtonStyle()
                 Text("›").foregroundStyle(.secondary)
-                Button(ref.shelf) { route = .shelf(ref.shelf) }.buttonStyle(.link)
+                Button(ref.shelf) { route = .shelf(ref.shelf) }.linkButtonStyle()
                 Text("›").foregroundStyle(.secondary)
                 Text(ref.name).bold()
                 Spacer()
+                #if os(macOS)
                 Button { pasteFromClipboard() } label: {
                     Label("Paste here", systemImage: "doc.on.clipboard")
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
                 .help("Paste a file, picture, link or text onto this page (⇧⌘V)")
+                #else
+                PasteButton(supportedContentTypes: dropTypes) { providers in
+                    let p = nextSpot
+                    DispatchQueue.main.async { handleDrop(providers, at: CGPoint(x: p.x + 40, y: p.y + 40)) }
+                }
+                .labelStyle(.titleAndIcon)
+                #endif
                 Button { addFilesWithPanel() } label: {
                     Label("Add file…", systemImage: "paperclip")
                 }
@@ -63,7 +83,7 @@ struct FolderPageView: View {
                     }
                 }
                 .frame(width: canvasSize.width, height: canvasSize.height, alignment: .topLeading)
-                .onDrop(of: [.fileURL, .url, .image, .plainText], isTargeted: $dropTargeted) { providers, location in
+                .onDrop(of: dropTypes, isTargeted: $dropTargeted) { providers, location in
                     handleDrop(providers, at: location)
                     return true
                 }
@@ -73,19 +93,39 @@ struct FolderPageView: View {
                 .stroke(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
                         lineWidth: dropTargeted ? 3 : 1))
 
-            Text("Click anywhere to type. Drag files here, or use Paste here. Move things by the bar along their top. Right-click an item to delete it.")
+            Text(Platform.isTouch
+                 ? "Tap anywhere to type. Use Paste or Add file to bring things in. Move things by the bar along their top. Press and hold an item for more choices."
+                 : "Click anywhere to type. Drag files here, or use Paste here. Move things by the bar along their top. Right-click an item to delete it.")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
         }
         .padding(16)
         .onAppear(perform: load)
+        .fileImporter(isPresented: $addingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let start = nextSpot
+            for (i, url) in urls.enumerated() {
+                addFile(url, at: CGPoint(x: start.x + Double(i) * 180, y: start.y))
+            }
+        }
         .onChange(of: focused) { newValue in focusChanged(newValue) }
     }
 
     // MARK: Loading and saving
 
     private func load() {
+        #if os(iOS)
+        // On the iPad the page may still be coming down from iCloud, so read it off the main thread.
+        let dir = store.folderURL(ref)
+        Task {
+            let p = await Task.detached(priority: .userInitiated) { Store.readPage(at: dir) }.value
+            page = p
+            loaded = true
+        }
+        #else
         page = store.loadPage(ref)
+        loaded = true
+        #endif
         if let highlight {
             flash = highlight
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { flash = nil }
@@ -93,6 +133,7 @@ struct FolderPageView: View {
     }
 
     private func save() {
+        guard loaded else { return }
         store.savePage(ref, page)
     }
 
@@ -123,10 +164,8 @@ struct FolderPageView: View {
         save()
     }
 
-    private func addImage(_ image: NSImage, at p: CGPoint) {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]),
+    private func addImage(_ image: PlatformImage, at p: CGPoint) {
+        guard let png = Platform.pngData(image),
               let stored = store.saveImage(png, into: ref) else { return }
         page.items.append(PageItem(kind: .file, x: p.x, y: p.y, width: 200,
                                    title: "Picture", fileName: stored))
@@ -134,6 +173,9 @@ struct FolderPageView: View {
     }
 
     private func addFilesWithPanel() {
+        #if os(iOS)
+        addingFiles = true
+        #else
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -143,8 +185,10 @@ struct FolderPageView: View {
         for (i, url) in panel.urls.enumerated() {
             addFile(url, at: CGPoint(x: start.x + Double(i) * 180, y: start.y))
         }
+        #endif
     }
 
+    #if os(macOS)
     private func pasteFromClipboard() {
         let pb = NSPasteboard.general
         let p = nextSpot
@@ -163,6 +207,7 @@ struct FolderPageView: View {
             if isWebAddress(s) { addLink(s, at: p) } else { addText(s, at: p) }
         }
     }
+    #endif
 
     private func isWebAddress(_ s: String) -> Bool {
         guard !s.contains(" "), !s.contains("\n"), let u = URL(string: s), let scheme = u.scheme?.lowercased() else { return false }
@@ -172,6 +217,9 @@ struct FolderPageView: View {
     private func handleDrop(_ providers: [NSItemProvider], at location: CGPoint) {
         for (i, provider) in providers.enumerated() {
             let p = CGPoint(x: max(0, location.x - 40 + Double(i) * 30), y: max(0, location.y - 40 + Double(i) * 30))
+            #if os(iOS)
+            handleTouchDrop(provider, at: p)
+            #else
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
@@ -195,8 +243,60 @@ struct FolderPageView: View {
                     }
                 }
             }
+            #endif
         }
     }
+
+    #if os(iOS)
+    /// Pasted or dropped things on the iPad: links, pictures, text, or whole files (like PDFs).
+    private func handleTouchDrop(_ provider: NSItemProvider, at p: CGPoint) {
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                DispatchQueue.main.async {
+                    if url.isFileURL { addFile(url, at: p) } else { addLink(url.absoluteString, at: p) }
+                }
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+                  !provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier),
+                  provider.canLoadObject(ofClass: UIImage.self) {
+            _ = provider.loadObject(ofClass: UIImage.self) { obj, _ in
+                guard let image = obj as? UIImage else { return }
+                DispatchQueue.main.async { addImage(image, at: p) }
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                  provider.canLoadObject(ofClass: String.self) {
+            _ = provider.loadObject(ofClass: String.self) { s, _ in
+                guard let s, !s.isEmpty else { return }
+                DispatchQueue.main.async {
+                    if isWebAddress(s) { addLink(s, at: p) } else { addText(s, at: p) }
+                }
+            }
+        } else if let type = provider.registeredTypeIdentifiers.first(where: {
+            UTType($0)?.conforms(to: .data) == true
+        }) {
+            let suggested = provider.suggestedName
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { tempURL, _ in
+                guard let tempURL else { return }
+                // The system deletes tempURL when we return, so copy it out first.
+                var name = suggested ?? tempURL.lastPathComponent
+                if URL(fileURLWithPath: name).pathExtension.isEmpty, !tempURL.pathExtension.isEmpty {
+                    name += "." + tempURL.pathExtension
+                }
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let copy = dir.appendingPathComponent(name)
+                guard (try? FileManager.default.copyItem(at: tempURL, to: copy)) != nil else { return }
+                DispatchQueue.main.async {
+                    addFile(copy, at: p)
+                    try? FileManager.default.removeItem(at: dir)
+                }
+            }
+        }
+    }
+    #endif
 
     // MARK: Editing
 
@@ -236,6 +336,6 @@ struct CanvasBackground: View {
                 x += step
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color.pageBackground)
     }
 }

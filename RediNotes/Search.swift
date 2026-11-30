@@ -25,7 +25,7 @@ final class SearchEngine: @unchecked Sendable {
             return cached.1
         }
         lock.unlock()
-        let text = PDFDocument(url: url)?.string ?? ""
+        let text = Store.withReadable(url) { PDFDocument(url: $0)?.string } ?? ""
         lock.lock()
         pdfCache[url.path] = (mod, text)
         lock.unlock()
@@ -138,7 +138,7 @@ struct SearchResultsView: View {
                             Spacer()
                         }
                         .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.cardBackground))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

@@ -1,5 +1,8 @@
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
 import AppKit
+#endif
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
@@ -8,8 +11,17 @@ struct ContentView: View {
     @State private var hits: [SearchHit] = []
     @State private var searching = false
     @State private var searchTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        if store.needsFolder {
+            FolderSetupView()
+        } else {
+            mainView
+        }
+    }
+
+    private var mainView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Label("RediNotes", systemImage: "books.vertical.fill")
@@ -20,12 +32,17 @@ struct ContentView: View {
                 if !query.isEmpty {
                     Button("Clear") { query = "" }
                 }
+                #if os(iOS)
+                Button { store.reload() } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 18))
+                }
+                #endif
             }
             .padding(12)
             Divider()
             HStack(spacing: 0) {
                 Sidebar(route: $route, query: $query)
-                    .frame(width: 220)
+                    .frame(width: Platform.isTouch ? 200 : 220)
                 Divider()
                 Group {
                     if !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -49,9 +66,15 @@ struct ContentView: View {
             }
         }
         .onChange(of: query) { newValue in runSearch(newValue) }
+        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.reload()
         }
+        #else
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { store.reload() }
+        }
+        #endif
     }
 
     private func runSearch(_ term: String) {
@@ -127,6 +150,7 @@ struct Sidebar: View {
     @Binding var route: Route
     @Binding var query: String
     @State private var prompt: NamePrompt?
+    @State private var pickingFolder = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -151,6 +175,7 @@ struct Sidebar: View {
                 }
             }
             Spacer(minLength: 8)
+            #if os(macOS)
             Button {
                 NSWorkspace.shared.open(store.root)
             } label: {
@@ -158,9 +183,23 @@ struct Sidebar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            #else
+            Button {
+                pickingFolder = true
+            } label: {
+                Label("Change folder…", systemImage: "folder").font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            #endif
         }
         .padding(14)
         .sheet(item: $prompt) { NameSheet(prompt: $0) }
+        #if os(iOS)
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { store.chooseFolder(url) }
+        }
+        #endif
     }
 
     private func isSelected(_ name: String) -> Bool {
@@ -188,3 +227,39 @@ struct Sidebar: View {
         .buttonStyle(.plain)
     }
 }
+
+#if os(iOS)
+/// First screen on the iPad: pick the RediNotes folder in iCloud Drive once.
+struct FolderSetupView: View {
+    @EnvironmentObject var store: Store
+    @State private var picking = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "books.vertical.fill").font(.system(size: 60)).foregroundColor(.accentColor)
+            Text("Welcome to RediNotes").font(.largeTitle.bold())
+            Text("Show RediNotes where your notes are. Tap the button, go to iCloud Drive, open Documents, tap the RediNotes folder once, then tap Open.")
+                .font(.system(size: 18))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 520)
+            Button {
+                picking = true
+            } label: {
+                Label("Choose the RediNotes folder", systemImage: "folder")
+                    .font(.system(size: 20, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(30)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { store.chooseFolder(url) }
+        }
+    }
+}
+#else
+struct FolderSetupView: View {
+    var body: some View { EmptyView() }
+}
+#endif
