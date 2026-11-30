@@ -83,8 +83,16 @@ final class Store: ObservableObject {
     func reload() {
         shelves = Store.subfolders(of: root).map { name in
             let meta = loadMeta(name)
-            return Shelf(name: name, color: meta.color, order: meta.order,
-                         folders: Store.subfolders(of: shelfURL(name)))
+            let folders = Store.subfolders(of: shelfURL(name))
+            var icons: [String: FolderIcon] = [:]
+            for folder in folders {
+                let dir = shelfURL(name).appendingPathComponent(folder)
+                let fmeta = loadFolderMeta(dir)
+                let image = dir.appendingPathComponent(".icon.png")
+                icons[folder] = FolderIcon(symbol: fmeta.symbol,
+                                           imageURL: fmeta.hasImage && fm.fileExists(atPath: image.path) ? image : nil)
+            }
+            return Shelf(name: name, color: meta.color, order: meta.order, folders: folders, icons: icons)
         }
         .sorted { ($0.order, $0.name) < ($1.order, $1.name) }
         let r = root
@@ -102,6 +110,47 @@ final class Store: ObservableObject {
         if let data = try? JSONEncoder().encode(meta) {
             try? data.write(to: shelfURL(shelf).appendingPathComponent(".shelf.json"), options: .atomic)
         }
+    }
+
+    private func loadFolderMeta(_ dir: URL) -> FolderMeta {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent(".folder.json")),
+              let meta = try? JSONDecoder().decode(FolderMeta.self, from: data) else { return FolderMeta() }
+        return meta
+    }
+
+    private func saveFolderMeta(_ dir: URL, _ meta: FolderMeta) {
+        if let data = try? JSONEncoder().encode(meta) {
+            try? data.write(to: dir.appendingPathComponent(".folder.json"), options: .atomic)
+        }
+    }
+
+    /// Uses a built-in icon for a folder (nil means the plain folder).
+    func setFolderSymbol(shelf: String, name: String, symbol: String?) {
+        let dir = shelfURL(shelf).appendingPathComponent(name)
+        try? fm.removeItem(at: dir.appendingPathComponent(".icon.png"))
+        saveFolderMeta(dir, FolderMeta(symbol: symbol == "folder.fill" ? nil : symbol, hasImage: false))
+        reload()
+    }
+
+    /// Uses a picture from the Mac as a folder's icon. It is shrunk and saved inside the folder.
+    func setFolderImage(shelf: String, name: String, from src: URL) {
+        let dir = shelfURL(shelf).appendingPathComponent(name)
+        guard let image = NSImage(contentsOf: src), image.isValid else { return }
+        let side: CGFloat = 256
+        let size = image.size
+        let scale = max(side / max(size.width, 1), side / max(size.height, 1))
+        let drawn = NSSize(width: size.width * scale, height: size.height * scale)
+        let out = NSImage(size: NSSize(width: side, height: side))
+        out.lockFocus()
+        image.draw(in: NSRect(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2,
+                              width: drawn.width, height: drawn.height))
+        out.unlockFocus()
+        guard let tiff = out.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: dir.appendingPathComponent(".icon.png"), options: .atomic)
+        saveFolderMeta(dir, FolderMeta(symbol: nil, hasImage: true))
+        reload()
     }
 
     func addShelf(_ name: String) {

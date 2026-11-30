@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 struct ShelvesView: View {
     @EnvironmentObject var store: Store
@@ -6,6 +8,7 @@ struct ShelvesView: View {
     @Binding var route: Route
     @State private var prompt: NamePrompt?
     @State private var pendingDelete: PendingDelete?
+    @State private var iconTarget: IconTarget?
 
     private var visibleShelves: [Shelf] {
         store.shelves.filter { shelfFilter == nil || $0.name == shelfFilter }
@@ -30,6 +33,7 @@ struct ShelvesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $prompt) { NameSheet(prompt: $0) }
+        .sheet(item: $iconTarget) { IconPickerSheet(target: $0) }
         .confirmationDialog(pendingDelete?.message ?? "",
                             isPresented: Binding(get: { pendingDelete != nil },
                                                  set: { if !$0 { pendingDelete = nil } }),
@@ -74,10 +78,13 @@ struct ShelvesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 110), spacing: 6)],
                       alignment: .leading, spacing: 6) {
                 ForEach(shelf.folders, id: \.self) { name in
-                    FolderTile(name: name, color: Color(hex: shelf.color))
+                    FolderTile(name: name, color: Color(hex: shelf.color), icon: shelf.icons[name])
                         .onTapGesture { route = .folder(FolderRef(shelf: shelf.name, name: name), nil) }
                         .contextMenu {
                             Button("Open") { route = .folder(FolderRef(shelf: shelf.name, name: name), nil) }
+                            Button("Change icon…") {
+                                iconTarget = IconTarget(shelf: shelf.name, folder: name, color: shelf.color)
+                            }
                             Button("Rename…") {
                                 prompt = NamePrompt(title: "Rename folder", initial: name) {
                                     store.renameFolder(shelf: shelf.name, from: name, to: $0)
@@ -111,13 +118,13 @@ struct ShelvesView: View {
 struct FolderTile: View {
     let name: String
     let color: Color
+    var icon: FolderIcon? = nil
     var isNew = false
 
     var body: some View {
         VStack(spacing: 2) {
-            Image(systemName: isNew ? "folder.badge.plus" : "folder.fill")
-                .font(.system(size: 46))
-                .foregroundStyle(color)
+            picture
+                .frame(width: 60, height: 52)
             Text(isNew ? "New" : name)
                 .font(.system(size: 13, weight: .semibold))
                 .multilineTextAlignment(.center)
@@ -126,5 +133,78 @@ struct FolderTile: View {
         }
         .frame(width: 100, height: 92)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if !isNew, let url = icon?.imageURL, let image = NSImage(contentsOf: url) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(color, lineWidth: 2))
+        } else {
+            Image(systemName: isNew ? "folder.badge.plus" : (icon?.symbol ?? "folder.fill"))
+                .font(.system(size: 42))
+                .foregroundStyle(color)
+        }
+    }
+}
+
+struct IconTarget: Identifiable {
+    let shelf: String
+    let folder: String
+    let color: String
+    var id: String { shelf + "/" + folder }
+}
+
+/// Lets you pick a built-in icon or one of your own pictures for a folder.
+struct IconPickerSheet: View {
+    @EnvironmentObject var store: Store
+    let target: IconTarget
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Choose an icon for “\(target.folder)”").font(.title2.bold())
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(52), spacing: 8), count: 8), spacing: 8) {
+                ForEach(folderSymbols, id: \.self) { symbol in
+                    Button {
+                        store.setFolderSymbol(shelf: target.shelf, name: target.folder, symbol: symbol)
+                        dismiss()
+                    } label: {
+                        Image(systemName: symbol)
+                            .font(.system(size: 26))
+                            .foregroundStyle(Color(hex: target.color))
+                            .frame(width: 52, height: 48)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.1)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack {
+                Button {
+                    choosePhoto()
+                } label: {
+                    Label("Use a photo…", systemImage: "photo")
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private func choosePhoto() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Use Photo"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.setFolderImage(shelf: target.shelf, name: target.folder, from: url)
+        dismiss()
     }
 }

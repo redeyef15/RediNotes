@@ -34,13 +34,36 @@ struct FolderRef: Hashable {
     var id: String { shelf + "/" + name }
 }
 
+struct FolderMeta: Codable {
+    /// Name of a built-in icon, or nil for the plain folder.
+    var symbol: String? = nil
+    /// True when the folder uses its own picture (stored as ".icon.png").
+    var hasImage: Bool = false
+}
+
+struct FolderIcon: Hashable {
+    var symbol: String?
+    var imageURL: URL?
+}
+
 struct Shelf: Identifiable, Hashable {
     let name: String
     var color: String
     var order: Int
     var folders: [String]
+    var icons: [String: FolderIcon] = [:]
     var id: String { name }
 }
+
+let folderSymbols: [String] = [
+    "folder.fill", "house.fill", "building.columns.fill", "car.fill", "bus.fill", "airplane",
+    "tent.fill", "map.fill", "dollarsign.circle.fill", "creditcard.fill", "banknote.fill", "cart.fill",
+    "heart.fill", "cross.case.fill", "pills.fill", "fork.knife", "cup.and.saucer.fill", "gift.fill",
+    "wrench.and.screwdriver.fill", "hammer.fill", "bolt.fill", "drop.fill", "leaf.fill", "pawprint.fill",
+    "person.2.fill", "phone.fill", "envelope.fill", "doc.text.fill", "book.fill", "graduationcap.fill",
+    "briefcase.fill", "calendar", "camera.fill", "photo.fill", "music.note", "gamecontroller.fill",
+    "star.fill", "lock.fill", "key.fill", "shield.fill", "flag.fill", "tv.fill", "desktopcomputer", "wifi"
+]
 
 enum Route: Equatable {
     case home
