@@ -1,5 +1,7 @@
 # RediNotes
 
+> **Web app:** see [`docs/`](docs/README.md). It runs on Mac, iPad and iPhone from GitHub Pages, with no Apple developer account.
+
 A personal organizer for Mac: shelves hold folders, and each folder is a free-form page
 where you can type anywhere, drop in files (PDFs show their first page), paste pictures
 and links, and move everything wherever you like. One search box finds anything,
