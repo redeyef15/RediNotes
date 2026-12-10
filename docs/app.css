@@ -57,8 +57,9 @@ a{color:var(--accent);cursor:pointer}
 .card .bar{height:16px;touch-action:none;border-radius:10px 10px 0 0;background:var(--grid);cursor:grab;position:relative}
 @media (pointer:coarse){.card .bar{height:26px}}
 .card .x{position:absolute;right:2px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;padding:0 6px;opacity:0}
-.card:hover .x,.card:focus-within .x{opacity:1}
-@media (pointer:coarse){.card .x{opacity:.8;font-size:15px}}
+.card .im{position:absolute;right:26px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);font-size:14px;cursor:pointer;padding:0 6px;opacity:0;line-height:1}
+.card:hover .x,.card:focus-within .x,.card:hover .im,.card:focus-within .im{opacity:1}
+@media (pointer:coarse){.card .x,.card .im{opacity:.8;font-size:15px}.card .im{right:30px}}
 .card .body{padding:6px 10px 8px;font-size:16px}
 .card.text{background:transparent;border:1px dashed transparent;box-shadow:none}
 .card.text:hover,.card.text:focus-within{border-color:var(--line);background:var(--panel)}
