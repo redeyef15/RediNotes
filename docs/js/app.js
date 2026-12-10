@@ -330,10 +330,10 @@ function moveMenu(shelf, folder) {
   menu(`Move “${folder}” to…`, others.map((s) => ({ label: s.name, action: () => moveFolder(shelf, folder, s.name) })));
 }
 
-async function moveFolder(shelf, folder, toShelf) {
+async function moveFolder(shelf, folder, toShelf, index) {
   if (shelf === toShelf) return;
   toast(`Moving “${folder}”…`, 10000);
-  const name = await store.moveFolder(shelf, folder, toShelf);
+  const name = await store.moveFolder(shelf, folder, toShelf, index);
   await refresh();
   toast(`Moved “${name}” to ${toShelf}.`);
 }
@@ -348,28 +348,55 @@ view.addEventListener("dragstart", (e) => {
   e.dataTransfer.setData("text/x-redinotes-folder", tile.dataset.folder);
   tile.classList.add("dragging");
 });
+function clearDropMarks() {
+  view.querySelectorAll(".shelf.droptarget").forEach((s) => s.classList.remove("droptarget"));
+  view.querySelectorAll(".drop-before, .drop-after").forEach((t) => t.classList.remove("drop-before", "drop-after"));
+}
 view.addEventListener("dragend", (e) => {
   e.target.closest?.(".folder")?.classList.remove("dragging");
-  view.querySelectorAll(".shelf.droptarget").forEach((s) => s.classList.remove("droptarget"));
+  clearDropMarks();
   dragFolder = null;
 });
 const shelfUnder = (e) => (dragFolder ? e.target.closest?.(".shelf") : null);
+
+/** Where on the shelf a drop lands: the index among its folders, and the tile to mark. */
+function dropSpot(sh, e) {
+  const tiles = [...sh.querySelectorAll(".folder[data-folder]")];
+  let best = null, bestD = Infinity;
+  for (const [i, t] of tiles.entries()) {
+    const r = t.getBoundingClientRect();
+    const cy = r.top + r.height / 2;
+    const d = Math.hypot(e.clientX - (r.left + r.width / 2), (e.clientY - cy) * 2);
+    if (d < bestD) { bestD = d; best = { i, t, after: e.clientX > r.left + r.width / 2 }; }
+  }
+  if (!best) return { index: 0, tile: null };
+  return { index: best.i + (best.after ? 1 : 0), tile: best.t, after: best.after };
+}
+
 view.addEventListener("dragover", (e) => {
   const sh = shelfUnder(e);
   if (!sh) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = "move";
-  view.querySelectorAll(".shelf.droptarget").forEach((s) => s !== sh && s.classList.remove("droptarget"));
+  clearDropMarks();
   if (sh.dataset.shelf !== dragFolder.shelf) sh.classList.add("droptarget");
+  const spot = dropSpot(sh, e);
+  if (spot.tile && spot.tile.dataset.folder !== dragFolder.folder) spot.tile.classList.add(spot.after ? "drop-after" : "drop-before");
 });
-view.addEventListener("drop", (e) => {
+view.addEventListener("drop", async (e) => {
   const sh = shelfUnder(e);
   if (!sh) return;
   e.preventDefault();
   const { shelf, folder } = dragFolder;
   dragFolder = null;
-  sh.classList.remove("droptarget");
-  moveFolder(shelf, folder, sh.dataset.shelf);
+  const { index } = dropSpot(sh, e);
+  clearDropMarks();
+  const to = sh.dataset.shelf;
+  if (to !== shelf) return moveFolder(shelf, folder, to, index);
+  // Same shelf: put it in the new spot. Positions after the folder's old place shift left by one.
+  const from = store.folderOrder(shelf).indexOf(folder);
+  await store.placeFolder(shelf, folder, index > from ? index - 1 : index);
+  await refresh();
 });
 // Dropping a folder on a shelf name in the sidebar works too.
 $("#shelfnav").addEventListener("dragover", (e) => {
