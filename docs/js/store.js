@@ -140,6 +140,14 @@ export class Store {
     return path.split("/").pop();
   }
 
+  /** Moves a folder (with everything in it) to another shelf. Returns its new name. */
+  async moveFolder(shelf, name, toShelf) {
+    if (shelf === toShelf) return name;
+    const path = await this.uniquePath(toShelf, name, false);
+    await this.fs.rename(`${shelf}/${name}`, path);
+    return path.split("/").pop();
+  }
+
   deleteFolder(shelf, name) {
     return this.fs.remove(`${shelf}/${name}`);
   }

@@ -195,7 +195,7 @@ function folderTile(sh, f) {
     : f.symbol && folderSymbols[f.symbol] && f.symbol !== "folder.fill"
       ? `<div class="fsym" style="background:${esc(sh.color)}">${folderSymbols[f.symbol]}</div>`
       : folderIcon(sh.color);
-  return `<div class="folder" data-shelf="${esc(sh.name)}" data-folder="${esc(f.name)}" tabindex="0">
+  return `<div class="folder" data-shelf="${esc(sh.name)}" data-folder="${esc(f.name)}" tabindex="0" draggable="true">
     ${icon}<div class="nm">${esc(f.name)}</div><button class="more" data-fmenu title="Folder options">⋯</button></div>`;
 }
 
@@ -310,6 +310,7 @@ function folderMenu(shelf, folder) {
       await store.renameFolder(shelf, folder, n);
       await refresh();
     } },
+    { label: "Move to another shelf…", action: () => moveMenu(shelf, folder) },
     { label: "Choose an icon", action: () => iconPicker(shelf, folder) },
     { label: "Use a picture…", action: () => pickFiles("image/*", false, async ([f]) => {
       await store.setFolderImage(shelf, folder, f);
@@ -322,6 +323,67 @@ function folderMenu(shelf, folder) {
     } },
   ]);
 }
+
+function moveMenu(shelf, folder) {
+  const others = store.shelves.filter((s) => s.name !== shelf);
+  if (!others.length) return toast("Make another shelf first.");
+  menu(`Move “${folder}” to…`, others.map((s) => ({ label: s.name, action: () => moveFolder(shelf, folder, s.name) })));
+}
+
+async function moveFolder(shelf, folder, toShelf) {
+  if (shelf === toShelf) return;
+  toast(`Moving “${folder}”…`, 10000);
+  const name = await store.moveFolder(shelf, folder, toShelf);
+  await refresh();
+  toast(`Moved “${name}” to ${toShelf}.`);
+}
+
+// Drag a folder onto another shelf to move it there.
+let dragFolder = null;
+view.addEventListener("dragstart", (e) => {
+  const tile = e.target.closest?.(".folder[data-folder]");
+  if (!tile) return;
+  dragFolder = { shelf: tile.dataset.shelf, folder: tile.dataset.folder };
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/x-redinotes-folder", tile.dataset.folder);
+  tile.classList.add("dragging");
+});
+view.addEventListener("dragend", (e) => {
+  e.target.closest?.(".folder")?.classList.remove("dragging");
+  view.querySelectorAll(".shelf.droptarget").forEach((s) => s.classList.remove("droptarget"));
+  dragFolder = null;
+});
+const shelfUnder = (e) => (dragFolder ? e.target.closest?.(".shelf") : null);
+view.addEventListener("dragover", (e) => {
+  const sh = shelfUnder(e);
+  if (!sh) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  view.querySelectorAll(".shelf.droptarget").forEach((s) => s !== sh && s.classList.remove("droptarget"));
+  if (sh.dataset.shelf !== dragFolder.shelf) sh.classList.add("droptarget");
+});
+view.addEventListener("drop", (e) => {
+  const sh = shelfUnder(e);
+  if (!sh) return;
+  e.preventDefault();
+  const { shelf, folder } = dragFolder;
+  dragFolder = null;
+  sh.classList.remove("droptarget");
+  moveFolder(shelf, folder, sh.dataset.shelf);
+});
+// Dropping a folder on a shelf name in the sidebar works too.
+$("#shelfnav").addEventListener("dragover", (e) => {
+  const b = e.target.closest("[data-shelf]");
+  if (dragFolder && b) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+});
+$("#shelfnav").addEventListener("drop", (e) => {
+  const b = e.target.closest("[data-shelf]");
+  if (!dragFolder || !b) return;
+  e.preventDefault();
+  const { shelf, folder } = dragFolder;
+  dragFolder = null;
+  moveFolder(shelf, folder, b.dataset.shelf);
+});
 
 function iconPicker(shelf, folder) {
   modal(`<h3>Icon for ${esc(folder)}</h3><div class="icons">${Object.entries(folderSymbols).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</div><div class="row"><button class="btn" data-x>Cancel</button></div>`,
