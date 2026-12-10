@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RediNotes</title>
+<meta name="theme-color" content="#fffdf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#262420" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RediNotes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="logo">📚 <span>RediNotes</span></h1>
+    <input id="search" type="search" placeholder="Search everything…" autocomplete="off" enterkeyhint="search">
+    <span id="syncstatus" class="muted small"></span>
+    <button id="syncbtn" class="btn" hidden title="Sync">⟳ Sync</button>
+  </header>
+  <main>
+    <nav>
+      <h2>Shelves</h2>
+      <div id="shelfnav"></div>
+      <button class="navbtn add" id="newshelf">＋ New shelf</button>
+    </nav>
+    <section id="view"><p class="muted">Loading…</p></section>
+  </main>
+</div>
+<div id="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
