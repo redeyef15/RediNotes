@@ -78,7 +78,11 @@ export class Store {
         const fm = await readJSON(this.fs, `${dir}/.folder.json`, { symbol: null, hasImage: false });
         folders.push({ name: f.name, symbol: fm.symbol, image: fm.hasImage ? `${dir}/.icon.png` : null });
       }
-      folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+      // Folders keep the order you dragged them into ("folders" in .shelf.json); new ones go at the end.
+      const order = Array.isArray(meta.folders) ? meta.folders : [];
+      const rank = (n) => { const i = order.indexOf(n); return i < 0 ? 1e9 : i; };
+      folders.sort((a, b) => rank(a.name) - rank(b.name) ||
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
       shelves.push({ name: e.name, color: meta.color, order: meta.order, folders });
     }
     shelves.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
@@ -137,15 +141,35 @@ export class Store {
     if (cleanName(name) === old) return old;
     const path = await this.uniquePath(shelf, cleanName(name), false);
     await this.fs.rename(`${shelf}/${old}`, path);
-    return path.split("/").pop();
+    const made = path.split("/").pop();
+    const list = this.folderOrder(shelf).map((n) => (n === old ? made : n));
+    await this.saveShelfMeta(shelf, { folders: list });
+    return made;
+  }
+
+  /** The shelf's folder names in their current order. */
+  folderOrder(shelf) {
+    return (this.shelf(shelf)?.folders || []).map((f) => f.name);
+  }
+
+  /** Puts a folder at position `index` on its shelf (before whatever is there now). */
+  async placeFolder(shelf, name, index) {
+    const list = this.folderOrder(shelf).filter((n) => n !== name);
+    list.splice(Math.max(0, Math.min(index, list.length)), 0, name);
+    await this.saveShelfMeta(shelf, { folders: list });
   }
 
   /** Moves a folder (with everything in it) to another shelf. Returns its new name. */
-  async moveFolder(shelf, name, toShelf) {
+  async moveFolder(shelf, name, toShelf, index) {
     if (shelf === toShelf) return name;
     const path = await this.uniquePath(toShelf, name, false);
     await this.fs.rename(`${shelf}/${name}`, path);
-    return path.split("/").pop();
+    const made = path.split("/").pop();
+    await this.saveShelfMeta(shelf, { folders: this.folderOrder(shelf).filter((n) => n !== name) });
+    const list = this.folderOrder(toShelf).filter((n) => n !== made);
+    list.splice(index ?? list.length, 0, made);
+    await this.saveShelfMeta(toShelf, { folders: list });
+    return made;
   }
 
   deleteFolder(shelf, name) {

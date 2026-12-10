@@ -106,3 +106,5 @@ mark{background:var(--hit);color:inherit;border-radius:3px}
 @media (max-width:760px){nav{display:none}#view{padding:10px}header h1 span{display:none}#syncstatus{display:none}}
 .folder.dragging{opacity:.4}
 .shelf.droptarget{outline:3px dashed var(--accent);outline-offset:4px;border-radius:10px;background:rgba(47,111,222,.06)}
+.folder.drop-before{box-shadow:-4px 0 0 0 var(--accent)}
+.folder.drop-after{box-shadow:4px 0 0 0 var(--accent)}
