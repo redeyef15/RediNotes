@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -442,9 +442,7 @@ function pickFiles(accept, multiple, then) {
   const got = () => {
     if (done || !inp.files?.length) return;
     done = true;
-    const files = [...inp.files];
-    setTimeout(() => inp.remove(), 1000);
-    then(files);
+    then([...inp.files]); // the box stays on the page until the next pick, so the files stay readable
   };
   inp.addEventListener("change", got);
   inp.addEventListener("input", got);
@@ -951,19 +949,23 @@ async function openSync() {
     <div class="row"><button class="btn" data-x>Close</button></div>`,
   (m, done) => {
     let result = null;
+    let fileSize = 0;
     const prog = $("#prog", m);
     $("[data-x]", m).onclick = () => done(null);
     const run = async (file) => {
       try {
         $("#s1", m).classList.add("off");
         prog.textContent = file ? `Reading ${file.name}…` : "Packing up your notes…";
+        fileSize = file ? file.size : 0;
+        // Copy the file into memory first, so it's safe even if iOS lets go of the picked file.
+        if (file) file = new Blob([await file.arrayBuffer()]);
         const bundles = file ? [await readBundle(file)] : [];
         result = await syncWith(fs, bundles, deviceName(), (t) => (prog.textContent = t));
         prog.textContent = "";
         await store.reload();
         search.invalidate();
         $("#sum", m).textContent = file
-          ? `Done: ${result.got} file${result.got === 1 ? "" : "s"} brought in${result.removed ? `, ${result.removed} removed` : ""}. Your changes are ready to send.`
+          ? `Done (from a ${(fileSize / 1048576).toFixed(1)} MB sync file): ${result.got} file${result.got === 1 ? "" : "s"} brought in${result.removed ? `, ${result.removed} removed` : ""}. Your changes are ready to send.`
           : "Your notes are packed up.";
         $("#s2", m).hidden = false;
         go(route.name === "folder" ? route : { name: route.name === "search" ? "home" : route.name, shelf: route.shelf });
@@ -974,7 +976,15 @@ async function openSync() {
     };
     // A real file box the person taps directly: the most reliable way on iPad.
     const box = $("#openfile", m);
-    const got = () => { const f = box.files?.[0]; if (f) { box.value = ""; run(f); } };
+    // Don't clear the box while reading: on the iPad that can throw the chosen file away.
+    let busy = false;
+    const got = async () => {
+      const f = box.files?.[0];
+      if (!f || busy) return;
+      busy = true;
+      await run(f);
+      busy = false;
+    };
     box.addEventListener("change", got);
     box.addEventListener("input", got);
     $("#skip", m).onclick = () => run(null);
