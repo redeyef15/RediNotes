@@ -423,12 +423,27 @@ function iconPicker(shelf, folder) {
     });
 }
 
+// The file picker. On the iPad, Safari can drop a picker that isn't on the page before the
+// chosen file arrives, so it stays on the page (hidden) until a file comes back.
 function pickFiles(accept, multiple, then) {
+  document.querySelectorAll("input.picker").forEach((el) => el.remove());
   const inp = document.createElement("input");
   inp.type = "file";
+  inp.className = "picker";
+  inp.style.cssText = "position:fixed;left:-1000px;top:0;opacity:0;width:1px;height:1px";
   if (accept) inp.accept = accept;
   inp.multiple = multiple;
-  inp.onchange = () => inp.files.length && then([...inp.files]);
+  let done = false;
+  const got = () => {
+    if (done || !inp.files?.length) return;
+    done = true;
+    const files = [...inp.files];
+    setTimeout(() => inp.remove(), 1000);
+    then(files);
+  };
+  inp.addEventListener("change", got);
+  inp.addEventListener("input", got);
+  document.body.append(inp);
   inp.click();
 }
 
@@ -935,6 +950,7 @@ async function openSync() {
     const run = async (file) => {
       try {
         $("#s1", m).classList.add("off");
+        prog.textContent = file ? `Reading ${file.name}…` : "Packing up your notes…";
         const bundles = file ? [await readBundle(file)] : [];
         result = await syncWith(fs, bundles, deviceName(), (t) => (prog.textContent = t));
         prog.textContent = "";
