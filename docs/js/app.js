@@ -12,7 +12,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
+const APP_VERSION = 7;
 let fs, store, search;
+
+// Show unexpected problems instead of silently doing nothing.
+addEventListener("error", (e) => toast("Something went wrong: " + (e.message || "unknown error"), 6000));
+addEventListener("unhandledrejection", (e) => toast("Something went wrong: " + (e.reason?.message || e.reason || "unknown error"), 6000));
 let route = { name: "home" };
 let mode = null;
 
@@ -938,10 +943,11 @@ async function openSync() {
   modal(`<h3>Sync with iCloud Drive</h3>
     <p class="muted">${last ? "Last synced " + new Date(last).toLocaleString() : "This device hasn't synced yet."}</p>
     <div class="step" id="s1"><b>1.</b> Open the sync file: <i>iCloud Drive › Documents › RediNotes › _sync › ${SYNC_NAME}</i>
-      <div class="row left"><button class="btn primary" id="open">Open sync file…</button><button class="btn" id="skip">There isn't one yet</button></div></div>
+      <div class="row left"><label class="btn primary filebtn">Open sync file…<input type="file" id="openfile"></label><button class="btn" id="skip">There isn't one yet</button></div></div>
     <div class="step" id="s2" hidden><b>2.</b> <span id="sum"></span><br>Now save it back: tap <b>Save sync file</b>, choose <b>Save to Files</b>, go to <i>RediNotes › _sync</i>, tap <b>Save</b>, then <b>Replace</b>.
       <div class="row left"><button class="btn primary" id="save">Save sync file…</button></div></div>
     <p id="prog" class="muted"></p>
+    <p class="muted small">App version ${APP_VERSION}</p>
     <div class="row"><button class="btn" data-x>Close</button></div>`,
   (m, done) => {
     let result = null;
@@ -966,7 +972,11 @@ async function openSync() {
         prog.textContent = "That didn't work: " + err.message;
       }
     };
-    $("#open", m).onclick = () => pickFiles("", false, ([f]) => run(f));
+    // A real file box the person taps directly: the most reliable way on iPad.
+    const box = $("#openfile", m);
+    const got = () => { const f = box.files?.[0]; if (f) { box.value = ""; run(f); } };
+    box.addEventListener("change", got);
+    box.addEventListener("input", got);
     $("#skip", m).onclick = () => run(null);
     $("#save", m).onclick = async () => {
       const file = new File([result.bundle], SYNC_NAME, { type: "application/octet-stream" });

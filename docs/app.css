@@ -108,3 +108,5 @@ mark{background:var(--hit);color:inherit;border-radius:3px}
 .shelf.droptarget{outline:3px dashed var(--accent);outline-offset:4px;border-radius:10px;background:rgba(47,111,222,.06)}
 .folder.drop-before{box-shadow:-4px 0 0 0 var(--accent)}
 .folder.drop-after{box-shadow:4px 0 0 0 var(--accent)}
+.filebtn{position:relative;overflow:hidden;display:inline-block}
+.filebtn input{position:absolute;inset:0;opacity:0;font-size:100px;cursor:pointer}
