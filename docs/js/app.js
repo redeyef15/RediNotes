@@ -436,6 +436,7 @@ async function renderFolder(shelf, folder, flash) {
       <button class="btn" data-add="text">📝 Text</button>
       <button class="btn" data-add="link">🔗 Link</button>
       <button class="btn" data-add="file">📎 File or photo</button>
+      <button class="btn" data-paste ${clip ? "" : "hidden"}>📋 Paste</button>
       <span class="hint">${isTouch ? "Tap empty space to type · Drag items by their top bar" : "Click anywhere to type · Paste or drop files and links · Drag by the top bar"}</span>
     </div>
     <div class="canvas" id="canvas"><div class="board" id="board"></div></div>`;
@@ -470,7 +471,7 @@ function itemEl(it) {
   el.className = `card ${it.kind}`;
   el.dataset.id = it.id;
   place(el, it);
-  const bar = `<div class="bar"><button class="x" title="Remove">✕</button></div>`;
+  const bar = `<div class="bar"><button class="im" title="Copy, move…">⋯</button><button class="x" title="Remove">✕</button></div>`;
   if (it.kind === "text") {
     el.innerHTML = `${bar}<div class="body"><div class="txt" contenteditable="plaintext-only" spellcheck="true"></div></div><div class="rs" title="Drag to resize"></div>`;
     $(".txt", el).textContent = it.text;
@@ -579,9 +580,11 @@ view.addEventListener("click", async (e) => {
     }
     return;
   }
+  if (e.target.closest("[data-paste]")) return pasteClip();
   const card = e.target.closest(".card");
   if (card) {
     if (e.target.closest(".x")) return removeItem(card);
+    if (e.target.closest(".im")) return itemMenu(card);
     if (e.target.closest(".thumb")) return openFile(itemOf(card));
     return;
   }
@@ -616,7 +619,7 @@ view.addEventListener("pointerdown", (e) => {
   if (!page || route.name !== "folder") return;
   const bar = e.target.closest(".bar");
   const rs = e.target.closest(".rs");
-  if ((!bar && !rs) || e.target.closest(".x")) return;
+  if ((!bar && !rs) || e.target.closest(".x, .im")) return;
   const card = e.target.closest(".card");
   const it = itemOf(card);
   e.preventDefault();
@@ -643,6 +646,111 @@ view.addEventListener("pointerdown", (e) => {
   addEventListener("pointerup", up);
   addEventListener("pointercancel", up);
 });
+
+// ---------------------------------------------------------------- copy, paste and move items
+
+let clip = null; // { item, shelf, folder, marker }
+
+view.addEventListener("contextmenu", (e) => {
+  const card = e.target.closest?.(".card");
+  if (!card || route.name !== "folder") return;
+  // Keep the normal menu when text is selected, so copying part of a note still works.
+  if (e.target.closest("[contenteditable], input") && String(getSelection()).trim()) return;
+  e.preventDefault();
+  itemMenu(card);
+});
+
+function itemLabel(it) {
+  if (it.kind === "file") return it.title || it.fileName;
+  if (it.kind === "link") return it.title || it.text;
+  return it.text.split("\n")[0].slice(0, 40) || "Text";
+}
+
+function itemMenu(card) {
+  const it = itemOf(card);
+  menu(itemLabel(it), [
+    { label: "Copy", action: () => copyItem(it) },
+    { label: "Duplicate", action: () => duplicateItem(it) },
+    { label: "Move to another folder…", action: () => pickFolder2(`Move “${itemLabel(it)}” to…`, (sh, f) => sendItem(it, sh, f, true)) },
+    { label: "Copy to another folder…", action: () => pickFolder2(`Copy “${itemLabel(it)}” to…`, (sh, f) => sendItem(it, sh, f, false)) },
+    { label: "Remove…", danger: true, action: () => removeItem(card) },
+  ]);
+}
+
+function copyItem(it) {
+  const marker = `RediNotes item: ${itemLabel(it)}`;
+  clip = { item: { ...it }, shelf: page.shelf, folder: page.folder, marker };
+  navigator.clipboard?.writeText(marker).catch(() => {});
+  const b = view.querySelector("[data-paste]");
+  if (b) b.hidden = false;
+  toast("Copied. Open any folder and tap Paste (or press ⌘V).");
+}
+
+/** Makes a copy of an item (and its file) in another folder's page, at the given spot. */
+async function copyInto(it, fromShelf, fromFolder, toShelf, toFolder, spot, move) {
+  const copy = { ...it, id: newID(), ...spot };
+  if (it.kind === "file") {
+    const from = `${fromShelf}/${fromFolder}/${it.fileName}`;
+    if (move) {
+      const dest = await store.uniquePath(`${toShelf}/${toFolder}`, it.fileName, true);
+      await fs.rename(from, dest);
+      copy.fileName = dest.split("/").pop();
+    } else {
+      const blob = await fs.read(from);
+      if (!blob) throw new Error("That file isn't on this device yet.");
+      copy.fileName = await store.importFile(blob, toShelf, toFolder, it.fileName);
+    }
+  }
+  return copy;
+}
+
+async function pasteClip() {
+  if (!clip || !page) return;
+  try {
+    const copy = await copyInto(clip.item, clip.shelf, clip.folder, page.shelf, page.folder, freeSpot(), false);
+    addItem(copy);
+  } catch (err) { toast(err.message); }
+}
+
+async function duplicateItem(it) {
+  const copy = await copyInto(it, page.shelf, page.folder, page.shelf, page.folder, { x: it.x + 30, y: it.y + 30 }, false);
+  addItem(copy);
+}
+
+async function sendItem(it, toShelf, toFolder, move) {
+  if (toShelf === page.shelf && toFolder === page.folder) return move ? null : duplicateItem(it);
+  await flushPage();
+  try {
+    const dest = await store.loadPage(toShelf, toFolder);
+    const bottom = Math.max(0, ...dest.items.map((i) => i.y + (i.kind === "file" ? i.width * 1.3 + 40 : 80)));
+    const copy = await copyInto(it, page.shelf, page.folder, toShelf, toFolder, { x: 40, y: dest.items.length ? bottom + 30 : 40 }, move);
+    dest.items.push(copy);
+    await store.savePage(toShelf, toFolder, dest);
+    if (move) {
+      page.items = page.items.filter((i) => i !== it);
+      view.querySelector(`.card[data-id="${CSS.escape(it.id)}"]`)?.remove();
+      scheduleSave();
+      await flushPage();
+    }
+    search.invalidate();
+    changed();
+    toast(`${move ? "Moved" : "Copied"} to ${toShelf} › ${toFolder}.`);
+  } catch (err) { toast("That didn't work: " + err.message, 5000); }
+}
+
+/** Asks for a shelf, then a folder on it. */
+function pickFolder2(title, then) {
+  menu(title, store.shelves.map((sh) => ({
+    label: `${sh.name} ›`,
+    action: () => {
+      if (!sh.folders.length) return toast(`The ${sh.name} shelf has no folders yet.`);
+      menu(`${title.replace(/…$/, "")} ${sh.name} ›`, sh.folders.map((f) => ({
+        label: (sh.name === page.shelf && f.name === page.folder ? "• " : "") + f.name,
+        action: () => then(sh.name, f.name),
+      })));
+    },
+  })));
+}
 
 async function removeItem(card) {
   const it = itemOf(card);
@@ -680,6 +788,7 @@ function guessType(n) {
 document.addEventListener("paste", (e) => {
   if (route.name !== "folder" || !page) return;
   if (e.target.closest?.("[contenteditable], input, textarea")) return;
+  if (clip && e.clipboardData?.getData("text/plain") === clip.marker) { e.preventDefault(); pasteClip(); return; }
   const files = [...(e.clipboardData?.files || [])];
   if (files.length) { e.preventDefault(); addFiles(files); return; }
   const text = e.clipboardData?.getData("text/plain");
