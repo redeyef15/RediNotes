@@ -248,14 +248,28 @@ async function heicToJpeg(file) {
   return Array.isArray(out) ? out[0] : out;
 }
 
+// Is this an HEIC/HEIF photo? Look inside the file, since names and types can't be trusted.
+async function looksHeic(file) {
+  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+  const text = String.fromCharCode(...head);
+  return text.slice(4, 8) === "ftyp" && /heic|heix|hevc|heim|heis|mif1|msf1|avif/.test(text.slice(8));
+}
+
 async function toPng(file, size) {
-  let img;
-  try {
-    img = await loadImage(file);
-  } catch (err) {
-    const isHeic = /\.hei[cf]$/i.test(file.name || "") || /hei[cf]/i.test(file.type || "");
-    if (!isHeic) throw err;
-    img = await loadImage(await heicToJpeg(file));
+  if (!file || !file.size) throw new Error("the picture came through empty. If it's in iCloud, open it in Photos first so it downloads, then try again");
+  let img = null;
+  const tries = [
+    async () => (window.createImageBitmap ? await createImageBitmap(file) : null),
+    () => loadImage(file),
+    async () => ((await looksHeic(file)) || /hei[cf]/i.test(file.type + file.name) ? loadImage(await heicToJpeg(file)) : null),
+  ];
+  for (const t of tries) {
+    try { img = await t(); } catch {}
+    if (img) break;
+  }
+  if (!img) {
+    const kind = file.type || (file.name || "").split(".").pop() || "unknown";
+    throw new Error(`couldn't read that picture (${kind}, ${(file.size / 1048576).toFixed(1)} MB). Try a screenshot or a JPEG/PNG`);
   }
   {
     const scale = Math.min(1, size / Math.max(img.width, img.height));

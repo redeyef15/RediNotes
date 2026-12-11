@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -317,7 +317,7 @@ function folderMenu(shelf, folder) {
     } },
     { label: "Move to another shelf…", action: () => moveMenu(shelf, folder) },
     { label: "Choose an icon", action: () => iconPicker(shelf, folder) },
-    { label: "Use a picture…", action: () => pickFiles("image/*,.heic,.heif", false, async ([f]) => {
+    { label: "Use a picture…", action: () => pickFiles("image/*", false, async ([f]) => {
       try {
         toast("Setting the picture…", 20000);
         await store.setFolderImage(shelf, folder, f);
