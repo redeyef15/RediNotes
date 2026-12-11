@@ -12,12 +12,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
 addEventListener("error", (e) => toast("Something went wrong: " + (e.message || "unknown error"), 6000));
-addEventListener("unhandledrejection", (e) => toast("Something went wrong: " + (e.reason?.message || e.reason || "unknown error"), 6000));
+addEventListener("unhandledrejection", (e) => toast("Something went wrong: " + (e.reason?.message || (typeof e.reason === "string" ? e.reason : "unknown error")), 6000));
 let route = { name: "home" };
 let mode = null;
 
@@ -317,9 +317,15 @@ function folderMenu(shelf, folder) {
     } },
     { label: "Move to another shelf…", action: () => moveMenu(shelf, folder) },
     { label: "Choose an icon", action: () => iconPicker(shelf, folder) },
-    { label: "Use a picture…", action: () => pickFiles("image/*", false, async ([f]) => {
-      await store.setFolderImage(shelf, folder, f);
-      await refresh();
+    { label: "Use a picture…", action: () => pickFiles("image/*,.heic,.heif", false, async ([f]) => {
+      try {
+        toast("Setting the picture…", 20000);
+        await store.setFolderImage(shelf, folder, f);
+        await refresh();
+        toast("Picture set ✓");
+      } catch (err) {
+        toast("That picture didn't work: " + err.message, 6000);
+      }
     }) },
     { label: "Delete folder…", danger: true, action: async () => {
       if (!(await confirmBox(`Delete the “${folder}” folder and everything in it?${mode === "folder" ? " It goes to the _Deleted folder inside RediNotes." : ""}`))) return;

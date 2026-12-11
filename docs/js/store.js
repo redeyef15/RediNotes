@@ -221,22 +221,48 @@ export class Store {
   }
 }
 
-async function toPng(file, size) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = rej;
-      i.src = url;
+function loadImage(blob) {
+  const url = URL.createObjectURL(blob);
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error("couldn't read that picture"));
+    i.src = url;
+  }).finally(() => setTimeout(() => URL.revokeObjectURL(url), 1000));
+}
+
+// iPhone photos are often HEIC, which Chrome can't open. Convert those with a helper
+// that is only downloaded when it's needed.
+let heicLib;
+async function heicToJpeg(file) {
+  if (!heicLib) {
+    heicLib = new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = new URL("../vendor/heic2any.min.js", import.meta.url).href;
+      s.onload = () => res(window.heic2any);
+      s.onerror = () => rej(new Error("couldn't load the photo converter"));
+      document.head.append(s);
     });
+  }
+  const out = await (await heicLib)({ blob: file, toType: "image/jpeg", quality: 0.9 });
+  return Array.isArray(out) ? out[0] : out;
+}
+
+async function toPng(file, size) {
+  let img;
+  try {
+    img = await loadImage(file);
+  } catch (err) {
+    const isHeic = /\.hei[cf]$/i.test(file.name || "") || /hei[cf]/i.test(file.type || "");
+    if (!isHeic) throw err;
+    img = await loadImage(await heicToJpeg(file));
+  }
+  {
     const scale = Math.min(1, size / Math.max(img.width, img.height));
     const c = document.createElement("canvas");
     c.width = Math.round(img.width * scale);
     c.height = Math.round(img.height * scale);
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     return await new Promise((res) => c.toBlob(res, "image/png"));
-  } finally {
-    URL.revokeObjectURL(url);
   }
 }

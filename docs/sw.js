@@ -1,10 +1,10 @@
 // Keeps the app itself on the device so it opens with no internet.
 // Your notes are not stored here; they live in your RediNotes folder or the browser copy.
-const VERSION = "redinotes-v12";
+const VERSION = "redinotes-v13";
 const FILES = [
   "./", "index.html", "app.css", "manifest.webmanifest",
   "js/app.js", "js/db.js", "js/fs.js", "js/store.js", "js/search.js", "js/media.js", "js/sync.js",
-  "vendor/pdf.min.mjs", "vendor/pdf.worker.min.mjs",
+  "vendor/pdf.min.mjs", "vendor/pdf.worker.min.mjs", "vendor/heic2any.min.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
 ];
 
