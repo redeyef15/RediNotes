@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -241,7 +241,7 @@ async function loadFolderImages() {
 view.addEventListener("click", async (e) => {
   const t = e.target;
   if (t.closest("[data-home]")) return go({ name: "home" });
-  if (t.closest("[data-sync]")) return openSync();
+  if (t.closest("[data-sync]")) return $("#syncfile")?.click();
   if (t.closest("[data-newshelf]")) return newShelf();
   const shelfEl = t.closest(".shelf");
   if (!shelfEl) return;
@@ -895,15 +895,98 @@ function changed() {
     clearTimeout(macTimer);
     macTimer = setTimeout(macSync, 30000);
   } else {
-    $("#syncbtn").classList.add("pending");
+    lastBundle = null;
+    localStorage.setItem("rn-needsave", "1");
+    showSaveBar();
   }
 }
 
 function setupSyncButton() {
   const b = $("#syncbtn");
   b.hidden = false;
-  b.onclick = openSync;
-  if (mode === "local") hasLocalChanges(fs).then((c) => b.classList.toggle("pending", c));
+  if (mode === "folder") {
+    // On the Mac, Sync just syncs; no file to pick.
+    $("#syncfile").remove();
+    b.onclick = (e) => { e.preventDefault(); macSync(true); };
+    return;
+  }
+  // iPad/iPhone: tapping Sync opens the file picker straight away.
+  const box = $("#syncfile");
+  let busy = false;
+  const got = async () => {
+    const f = box.files?.[0];
+    if (!f || busy) return;
+    busy = true;
+    await quickSync(f);
+    busy = false;
+  };
+  box.addEventListener("change", got);
+  box.addEventListener("input", got);
+  if (localStorage.getItem("rn-needsave")) showSaveBar();
+}
+
+/** iPad/iPhone: merge the picked sync file, no questions. */
+async function quickSync(file) {
+  const status = $("#syncstatus");
+  await flushPage();
+  try {
+    toast("Syncing…", 60000);
+    const data = new Blob([await file.arrayBuffer()]);
+    const repair = !(await idb.get("kv", "repairedV10"));
+    const r = await syncWith(fs, [await readBundle(data)], deviceName(), (t) => toast(t, 60000), repair);
+    if (repair) await idb.put("kv", true, "repairedV10");
+    await idb.put("kv", Date.now(), "lastSync");
+    lastBundle = r.bundle;
+    await store.reload();
+    search.invalidate();
+    go(route.name === "search" ? { name: "home" } : route);
+    toast(r.got || r.removed ? `Synced ✓  ${r.got} updated${r.removed ? `, ${r.removed} removed` : ""}` : "Synced ✓  Everything is up to date");
+    status.textContent = "";
+    if (r.needSave) { localStorage.setItem("rn-needsave", "1"); showSaveBar(); } else hideSaveBar();
+  } catch (err) {
+    toast("Sync didn't work: " + err.message, 8000);
+  } finally {
+    $("#syncfile").value = "";
+  }
+}
+
+// Only when this device has changes the Mac doesn't: one button to send them.
+let lastBundle = null;
+function showSaveBar() {
+  let bar = $("#savebar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "savebar";
+    bar.innerHTML = `<span>You have changes on this device.</span><button class="btn primary">Send to iCloud</button>`;
+    document.body.append(bar);
+    $("button", bar).onclick = sendChanges;
+  }
+  bar.hidden = false;
+}
+function hideSaveBar() {
+  localStorage.removeItem("rn-needsave");
+  const bar = $("#savebar");
+  if (bar) bar.hidden = true;
+}
+async function sendChanges() {
+  try {
+    if (!lastBundle) {
+      // Pack up again (e.g. after the app was reopened).
+      lastBundle = (await syncWith(fs, [], deviceName())).bundle;
+    }
+    const file = new File([lastBundle], SYNC_NAME, { type: "application/octet-stream" });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = SYNC_NAME;
+      a.click();
+    }
+    hideSaveBar();
+    toast("Sent ✓");
+  } catch (err) {
+    if (err.name !== "AbortError") toast("Couldn't send: " + err.message, 6000);
+  }
 }
 
 async function macSync(showResult) {

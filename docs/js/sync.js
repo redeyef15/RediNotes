@@ -95,7 +95,7 @@ async function makeBundle(fs, files, tombs, device) {
  * Combines this device's files with the given sync files, writes the winners here,
  * and returns a new sync file. `progress(text)` is called as it goes.
  */
-export async function syncWith(fs, bundles, device, progress = () => {}) {
+export async function syncWith(fs, bundles, device, progress = () => {}, repair = false) {
   const state = await loadState();
   progress("Checking this device…");
   const snap = await localSnapshot(fs, state);
@@ -106,7 +106,8 @@ export async function syncWith(fs, bundles, device, progress = () => {}) {
   for (const b of bundles) {
     for (const e of b.header.entries) {
       const cur = files[e.p] ? files[e.p].t : tombs[e.p] ?? -1;
-      if (e.t <= cur) continue;
+      // In repair mode an equal time also takes the sync file's copy (fixes bad local copies).
+      if (repair ? e.t < cur : e.t <= cur) continue;
       if (e.d) {
         tombs[e.p] = e.t;
         delete files[e.p];
@@ -145,7 +146,13 @@ export async function syncWith(fs, bundles, device, progress = () => {}) {
   for (const [p, k] of Object.entries(known)) liveFiles[p] = { t: k.t };
   const bundle = await makeBundle(fs, liveFiles, tombs, device);
   await saveState({ known, tombs });
-  return { bundle, got, removed, total: Object.keys(known).length };
+  // Does this device have anything the sync file(s) don't? Only then is a save needed.
+  const seen = {};
+  for (const b of bundles) for (const e of b.header.entries) seen[e.p] = Math.max(seen[e.p] ?? -1, e.t);
+  let needSave = !bundles.length && Object.keys(known).length > 0;
+  for (const [p, k] of Object.entries(known)) if ((seen[p] ?? -1) < k.t) needSave = true;
+  for (const [p, t] of Object.entries(tombs)) if ((seen[p] ?? -1) < t) needSave = true;
+  return { bundle, got, removed, total: Object.keys(known).length, needSave };
 }
 
 // ---------------------------------------------------------------- Mac: automatic
