@@ -1,6 +1,6 @@
 // Keeps the app itself on the device so it opens with no internet.
 // Your notes are not stored here; they live in your RediNotes folder or the browser copy.
-const VERSION = "redinotes-v14";
+const VERSION = "redinotes-v15";
 const FILES = [
   "./", "index.html", "app.css", "manifest.webmanifest",
   "js/app.js", "js/db.js", "js/fs.js", "js/store.js", "js/search.js", "js/media.js", "js/sync.js",
@@ -24,8 +24,10 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  // "no-cache" makes the browser check GitHub for a newer copy every time,
+  // instead of reusing its own 10-minute copy.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: "no-cache" })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

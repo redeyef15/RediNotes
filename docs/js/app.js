@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -85,6 +85,7 @@ function menu(title, items) {
 // ================================================================ starting up
 
 async function boot() {
+  $("#appver").textContent = `App version ${APP_VERSION}`;
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   mode = await idb.get("kv", "mode");
   if (mode === "folder") {
