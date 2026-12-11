@@ -113,3 +113,6 @@ mark{background:var(--hit);color:inherit;border-radius:3px}
 header h1{display:flex;align-items:center;gap:8px}
 header h1 img{width:30px;height:30px;border-radius:7px}
 .modal .fresh{display:block;margin-top:10px;font-size:14px;color:var(--muted)}
+#savebar{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px 8px 14px;box-shadow:0 6px 20px rgba(0,0,0,.18);z-index:40;font-size:15px}
+#syncbtn.filebtn{display:inline-block}
+#syncbtn[hidden]{display:none}

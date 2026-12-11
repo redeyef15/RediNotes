@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
-<link rel="stylesheet" href="app.css?v=11">
+<link rel="stylesheet" href="app.css?v=12">
 </head>
 <body>
 <div id="app">
@@ -21,7 +21,7 @@
     <h1 id="logo"><img src="icons/icon-192.png?v=2" alt="" width="28" height="28" style="width:28px;height:28px;border-radius:6px"><span>RediNotes</span></h1>
     <input id="search" type="search" placeholder="Search everything…" autocomplete="off" enterkeyhint="search">
     <span id="syncstatus" class="muted small"></span>
-    <button id="syncbtn" class="btn" hidden title="Sync">⟳ Sync</button>
+    <label id="syncbtn" class="btn filebtn" hidden title="Sync">⟳ Sync<input type="file" id="syncfile"></label>
   </header>
   <main>
     <nav>
