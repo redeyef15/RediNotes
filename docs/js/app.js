@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -941,7 +941,8 @@ async function openSync() {
   modal(`<h3>Sync with iCloud Drive</h3>
     <p class="muted">${last ? "Last synced " + new Date(last).toLocaleString() : "This device hasn't synced yet."}</p>
     <div class="step" id="s1"><b>1.</b> Open the sync file: <i>iCloud Drive › Documents › RediNotes › _sync › ${SYNC_NAME}</i>
-      <div class="row left"><label class="btn primary filebtn">Open sync file…<input type="file" id="openfile"></label><button class="btn" id="skip">There isn't one yet</button></div></div>
+      <div class="row left"><label class="btn primary filebtn">Open sync file…<input type="file" id="openfile"></label><button class="btn" id="skip">There isn't one yet</button></div>
+      <label class="fresh"><input type="checkbox" id="fresh"> Start fresh: replace everything on this device with what's in the sync file</label></div>
     <div class="step" id="s2" hidden><b>2.</b> <span id="sum"></span><br>Now save it back: tap <b>Save sync file</b>, choose <b>Save to Files</b>, go to <i>RediNotes › _sync</i>, tap <b>Save</b>, then <b>Replace</b>.
       <div class="row left"><button class="btn primary" id="save">Save sync file…</button></div></div>
     <p id="prog" class="muted"></p>
@@ -959,6 +960,10 @@ async function openSync() {
         fileSize = file ? file.size : 0;
         // Copy the file into memory first, so it's safe even if iOS lets go of the picked file.
         if (file) file = new Blob([await file.arrayBuffer()]);
+        if (file && $("#fresh", m).checked) {
+          prog.textContent = "Clearing this device's copy…";
+          await fs.wipe();
+        }
         const bundles = file ? [await readBundle(file)] : [];
         result = await syncWith(fs, bundles, deviceName(), (t) => (prog.textContent = t));
         prog.textContent = "";
