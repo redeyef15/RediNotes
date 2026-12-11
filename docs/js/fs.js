@@ -176,6 +176,9 @@ export class LocalFS {
   }
 
   async write(path, blob, mtime) {
+    // Store a real copy of the bytes. Safari can store a piece cut from a bigger file
+    // (like one file inside the sync file) wrongly, so never store the piece itself.
+    blob = new Blob([await blob.arrayBuffer()], { type: blob.type });
     const rec = { path, blob, mtime: mtime || Date.now(), size: blob.size };
     await idb.put("files", rec);
     return { mtime: rec.mtime, size: rec.size };
@@ -204,6 +207,13 @@ export class LocalFS {
       await idb.put("files", { ...rec, path: to + p.slice(from.length), mtime: Date.now() });
       await idb.del("files", p);
     }
+  }
+
+  /** Forgets everything kept in this browser, so the next sync loads it all fresh. */
+  async wipe() {
+    await idb.clear("files");
+    await idb.del("kv", "syncState");
+    await idb.clear("cache");
   }
 
   async walk() {
