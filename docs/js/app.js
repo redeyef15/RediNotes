@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -476,6 +476,23 @@ async function flushPage() {
   changed();
 }
 addEventListener("pagehide", flushPage);
+
+// Pick up a newer version of the app by itself, so an open window never runs old code.
+async function checkForUpdate() {
+  if (!navigator.onLine) return;
+  try {
+    const res = await fetch(`js/app.js?check=${Date.now()}`, { cache: "no-store" });
+    const n = +((await res.text()).match(/const APP_VERSION = (\d+)/) || [])[1];
+    if (!(n > APP_VERSION)) return;
+    const a = document.activeElement;
+    if (a && (a.isContentEditable || /INPUT|TEXTAREA/.test(a.tagName)) && !document.hidden) return; // don't interrupt typing
+    await flushPage();
+    location.reload();
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => !document.hidden && checkForUpdate());
+addEventListener("focus", checkForUpdate);
+setInterval(checkForUpdate, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => document.hidden && flushPage());
 
 async function renderFolder(shelf, folder, flash) {
