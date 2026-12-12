@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -488,7 +488,7 @@ async function renderFolder(shelf, folder, flash) {
       <button class="btn" data-add="text">📝 Text</button>
       <button class="btn" data-add="link">🔗 Link</button>
       <button class="btn" data-add="file">📎 File or photo</button>
-      <button class="btn" data-paste ${clip ? "" : "hidden"}>📋 Paste</button>
+      <button class="btn" data-paste>📋 Paste</button>
       <span class="hint">${isTouch ? "Tap empty space to type · Drag items by their top bar" : "Click anywhere to type · Paste or drop files and links · Drag by the top bar"}</span>
     </div>
     <div class="canvas" id="canvas"><div class="board" id="board"></div></div>`;
@@ -632,7 +632,7 @@ view.addEventListener("click", async (e) => {
     }
     return;
   }
-  if (e.target.closest("[data-paste]")) return pasteClip();
+  if (e.target.closest("[data-paste]")) return pasteButton();
   const card = e.target.closest(".card");
   if (card) {
     if (e.target.closest(".x")) return removeItem(card);
@@ -837,15 +837,73 @@ function guessType(n) {
 }
 
 // Paste and drop
-document.addEventListener("paste", (e) => {
+/** Pictures and files on the clipboard (Chrome and Safari put them in different places). */
+function clipboardFiles(cd) {
+  if (!cd) return [];
+  let files = [...(cd.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+  if (!files.length) files = [...(cd.files || [])];
+  return files;
+}
+
+document.addEventListener("paste", async (e) => {
   if (route.name !== "folder" || !page) return;
-  if (e.target.closest?.("[contenteditable], input, textarea")) return;
-  if (clip && e.clipboardData?.getData("text/plain") === clip.marker) { e.preventDefault(); pasteClip(); return; }
-  const files = [...(e.clipboardData?.files || [])];
-  if (files.length) { e.preventDefault(); addFiles(files); return; }
-  const text = e.clipboardData?.getData("text/plain");
+  const cd = e.clipboardData;
+  const files = clipboardFiles(cd);
+  const editing = e.target.closest?.("[contenteditable], input, textarea");
+  // A picture is always added to the page, even when a text box has the cursor
+  // (on the iPad, Paste only shows up inside a text box).
+  if (files.length) {
+    e.preventDefault();
+    const card = editing?.closest(".card");
+    const at = card ? { x: card.offsetLeft, y: card.offsetTop + card.offsetHeight + 20 } : undefined;
+    // Drop an empty text box the person only made in order to paste.
+    if (card && card.classList.contains("text") && !itemOf(card)?.text.trim()) {
+      page.items = page.items.filter((i) => i.id !== card.dataset.id);
+      card.remove();
+    }
+    addFiles(files, at);
+    return;
+  }
+  if (editing) return;
+  if (clip && cd?.getData("text/plain") === clip.marker) { e.preventDefault(); pasteClip(); return; }
+  // A picture copied from a web page sometimes comes only as a link to it.
+  const html = cd?.getData("text/html") || "";
+  const src = html.match(/<img[^>]+src="([^"]+)"/i)?.[1];
+  const text = cd?.getData("text/plain");
+  if (src && !text) {
+    e.preventDefault();
+    try {
+      const res = await fetch(src);
+      const blob = await res.blob();
+      if (!blob.type.startsWith("image/")) throw new Error();
+      addFiles([new File([blob], "", { type: blob.type })]);
+    } catch {
+      addLinkOrText(src);
+    }
+    return;
+  }
   if (text) { e.preventDefault(); addLinkOrText(text); }
 });
+
+/** The Paste button: the item copied in RediNotes, or else whatever is on the clipboard. */
+async function pasteButton() {
+  if (clip) return pasteClip();
+  try {
+    const items = await navigator.clipboard.read();
+    const files = [];
+    let text = "";
+    for (const it of items) {
+      const img = it.types.find((t) => t.startsWith("image/"));
+      if (img) files.push(new File([await it.getType(img)], "", { type: img }));
+      else if (it.types.includes("text/plain")) text = await (await it.getType("text/plain")).text();
+    }
+    if (files.length) return addFiles(files);
+    if (text) return addLinkOrText(text);
+    toast("There's nothing to paste.");
+  } catch {
+    toast(isTouch ? "Tap the page, then press and hold and choose Paste." : "Press ⌘V to paste.", 5000);
+  }
+}
 view.addEventListener("dragover", (e) => { if (route.name === "folder") e.preventDefault(); });
 view.addEventListener("drop", (e) => {
   if (route.name !== "folder" || !page) return;
