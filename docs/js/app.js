@@ -1,6 +1,6 @@
 import { idb } from "./db.js";
 import { FolderFS, LocalFS } from "./fs.js";
-import { Store, shelfColors, folderSymbols, newID } from "./store.js";
+import { Store, shelfColors, folderSymbols, newID, looksHeic, heicToJpeg } from "./store.js";
 import { Search, highlight } from "./search.js";
 import { thumbnail, isPDF, isImage } from "./media.js";
 import { autoSync, syncWith, readBundle, hasLocalChanges, SYNC_NAME } from "./sync.js";
@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
@@ -544,7 +544,9 @@ function place(el, it) {
   el.style.width = it.width + (it.kind === "file" ? 0 : 20) + "px";
   if (it.kind === "file") {
     const th = el.querySelector(".thumb");
-    if (th) th.style.height = Math.round(it.width * 1.3) + "px";
+    // Pictures keep their own shape; documents use a page shape.
+    const ratio = +el.dataset.ratio || 1.3;
+    if (th) th.style.height = Math.round(it.width * ratio) + "px";
   }
 }
 
@@ -558,7 +560,14 @@ async function loadThumb(el, it) {
   const th = $(".thumb", el);
   if (!file) { th.innerHTML = `<div class="ext">Missing</div>`; return; }
   const pic = await thumbnail(path, file);
-  if (pic) th.innerHTML = `<img alt="" src="${URL.createObjectURL(pic)}">`;
+  if (pic) {
+    th.innerHTML = `<img alt="" src="${URL.createObjectURL(pic)}">`;
+    if (isImage(it.fileName)) {
+      const img = $("img", th);
+      await img.decode().catch(() => {});
+      if (img.naturalWidth) el.dataset.ratio = img.naturalHeight / img.naturalWidth;
+    }
+  }
   else if (th.querySelector(".loading")) th.innerHTML = `<div class="ext">${esc((it.fileName.split(".").pop() || "FILE").toUpperCase())}</div>`;
   place(el, it);
 }
@@ -591,7 +600,15 @@ function freeSpot() {
 
 async function addFiles(files, at) {
   let { x, y } = at || freeSpot();
-  for (const f of files) {
+  for (let f of files) {
+    // iPhone/iPad photos are often HEIC, which most browsers can't show: save them as JPEG.
+    if (await looksHeic(f).catch(() => false)) {
+      try {
+        const jpg = await heicToJpeg(f);
+        const base = (f.name || "").replace(/\.[^.]*$/, "");
+        f = new File([jpg], base ? base + ".jpg" : "", { type: "image/jpeg" });
+      } catch {}
+    }
     let name = f.name;
     if (!name || name === "image.png" || name === "image.jpeg") {
       const d = new Date();
@@ -882,12 +899,16 @@ document.addEventListener("paste", async (e) => {
     }
     return;
   }
-  if (text) { e.preventDefault(); addLinkOrText(text); }
+  if (text) { e.preventDefault(); addLinkOrText(text); return; }
+  // Nothing usable came with the paste (e.g. a picture from the iPad that Chrome can't see):
+  // try the clipboard directly, then explain.
+  e.preventDefault();
+  pasteButton(true);
 });
 
 /** The Paste button: the item copied in RediNotes, or else whatever is on the clipboard. */
-async function pasteButton() {
-  if (clip) return pasteClip();
+async function pasteButton(fromKeys) {
+  if (clip && !fromKeys) return pasteClip();
   try {
     const items = await navigator.clipboard.read();
     const files = [];
@@ -899,9 +920,11 @@ async function pasteButton() {
     }
     if (files.length) return addFiles(files);
     if (text) return addLinkOrText(text);
-    toast("There's nothing to paste.");
+    throw new Error("empty");
   } catch {
-    toast(isTouch ? "Tap the page, then press and hold and choose Paste." : "Press ⌘V to paste.", 5000);
+    toast(fromKeys
+      ? "That picture didn't come through. Pictures copied on the iPad often can't be pasted on the Mac; use 📎 File or photo instead."
+      : isTouch ? "Tap the page, then press and hold and choose Paste." : "Press ⌘V to paste.", 8000);
   }
 }
 view.addEventListener("dragover", (e) => { if (route.name === "folder") e.preventDefault(); });

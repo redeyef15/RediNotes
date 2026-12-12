@@ -234,7 +234,7 @@ function loadImage(blob) {
 // iPhone photos are often HEIC, which Chrome can't open. Convert those with a helper
 // that is only downloaded when it's needed.
 let heicLib;
-async function heicToJpeg(file) {
+export async function heicToJpeg(file) {
   if (!heicLib) {
     heicLib = new Promise((res, rej) => {
       const s = document.createElement("script");
@@ -249,7 +249,7 @@ async function heicToJpeg(file) {
 }
 
 // Is this an HEIC/HEIF photo? Look inside the file, since names and types can't be trusted.
-async function looksHeic(file) {
+export async function looksHeic(file) {
   const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
   const text = String.fromCharCode(...head);
   return text.slice(4, 8) === "ftyp" && /heic|heix|hevc|heim|heis|mif1|msf1|avif/.test(text.slice(8));
