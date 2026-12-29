@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const view = $("#view");
 const isTouch = matchMedia("(pointer: coarse)").matches;
 
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 let fs, store, search;
 
 // Show unexpected problems instead of silently doing nothing.
