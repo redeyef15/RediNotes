@@ -34,7 +34,7 @@ a{color:var(--accent);cursor:pointer}
 .shelf{margin-bottom:14px}
 .shelf h3{margin:0;font-size:16px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:6px}
 .shelf h3 a{color:inherit}
-.books{display:flex;gap:6px;flex-wrap:wrap;padding:4px 8px 0;align-items:flex-end}
+.books{display:flex;gap:6px;flex-wrap:wrap;padding:4px 8px 0;align-items:flex-start}
 .plank{height:10px;background:linear-gradient(var(--shelf),var(--shelf-dark));border-radius:3px;box-shadow:0 3px 4px rgba(0,0,0,.18);border-top:3px solid var(--c)}
 .folder{position:relative;width:96px;text-align:center;cursor:pointer;padding:2px 2px 4px;border-radius:8px;transition:transform .1s;-webkit-touch-callout:none;user-select:none}
 .folder:hover{transform:translateY(-3px);background:rgba(0,0,0,.04)}
